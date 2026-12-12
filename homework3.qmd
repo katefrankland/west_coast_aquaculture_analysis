@@ -1,55 +1,74 @@
 ---
-title: "EDS 223 Homework 3: West Coast Aquaculture Analysis"
-date: "2026-11-4"
+title: "EDS 223 - West Coast Aquaculture Analysis"
+date: "2026-12-02"
 author: "Kate Frankland"
+categories: 
+- Geospatial Analysis
 format:
+  html:
+    toc: true
+    code-fold: true
+    code-summary: "Show R code"
   pdf:
     toc: true
-    number-section: true
+    number-sections: true
 execute:
   warning: false
   message: false
   echo: true
 ---
 
-## Setup
+### Introduction
+
+![Oyster aquaculture at Carlsbad Aquafarm in California, showing rows of oyster-growing equipment in coastal waters.](https://www.globalseafood.org/wp-content/uploads/2022/03/Carlsbad-Aquafarms_1500.jpg) Source: Global Seafood Alliance.
+
+An Exclusive Economic Zone (EEZ) is an area of ocean extending up to 200 nautical miles off the coast of a nation, where the country has rights to explore, manage, and use marine resources, including fish, energy, and other natural resources (NOAA). The concept of EEZs was established in 1982 under the United Nations Convention on the Law of the Sea. These zones are important because they allow countries to manage their marine resources and establish regulations for activities such as fishing and offshore oil development. EEZs also support environmental conservation, economic development, and international trade. In this project, EEZs provide a geographic boundary that will be used to identify potential locations for suitable marine aquaculture.
+
+Marine aquaculture is the farming of marine species in ocean waters, which can take place both nearshore and offshore. It provides an opportunity to expand seafood production and help meet the growing global demand for seafood. Gentry et al. (2017) emphasize the potential for marine aquaculture, stating that “the development potential far exceeds the space required to meet foreseeable seafood demand; indeed, the current total landings of all wild capture fisheries could be produced using less than 0.015% of the global ocean area.” Aquaculture can provide several benefits, including increasing seafood production, creating job opportunities in coastal communities, and potentially supporting environmental restoration. According to The Nature Conservancy, certain forms of aquaculture, such as oyster and seaweed farming, can provide environmental benefits by filtering water and removing excess nutrients, which can support marine ecosystems (The Nature Conservancy). Aquaculture is also a rapidly growing sector of global food production. The Food and Agriculture Organization of the United Nations (FAO) reported that aquaculture produced 53% of the world's aquatic animals in 2024, demonstrating its important role in global seafood production (FAO, 2026).
+
+Exclusive Economic Zones along the West Coast of the United States have the potential to support sustainable marine aquaculture. Identifying suitable areas within these zones can help evaluate opportunities to expand seafood production while considering environmental conditions and responsible management practices. Throughout this post, I will organize and analyze spatial datasets to create maps identifying areas with suitable environmental conditions for different aquaculture species, particularly oysters and Pacific calico scallops, trying to determine which West Coast EEZ contain the greatest amount of potential suitable habitat for these species based on the environmental parameters of sea surface temperature and ocean depth.
+
+### Data
+
+Three data sources are used for this assignment to evaluate aquaculture suitability.
+
+(1) **Exclusive Economic Zone Data** - This dataset was sourced from **[Marineregions.org](https://www.marineregions.org/eez.php)**, and contains polygons over the West Coast EEZ regions, allowing us to identify the geographic areas being analyzed and calculate the total area of suitable habitat within each region.
+
+(2) **Sea Surface Temperature Data** - This dataset was sourced from **[NOAA’s 5km Daily Global Satellite Sea Surface Temperature Anomaly v3.1](https://coralreefwatch.noaa.gov/product/5km/index_5km_ssta.php)**, and contains the annual average sea surface temperature rasters for 2008-2012. This data helps to calculate the average temperature conditions, and is used to see the temperature ranges that best supports each species.
+
+(3) **Bathymetry Data** - This dataset was sourced from **[General Bathymetric Chart of the Oceans (GEBCO)](https://www.gebco.net/data-products/gridded-bathymetry-data#area)** and is in the form of a raster dataset representing the ocean depth. This is used to show which areas fall within the suitable dpeth ranges for oysters and pacific calico scallops.
+
+### Methods
+
+**(1) Loading packages and importing data**
+For data preparation, the packages `terra`, `tidyverse`, `tmap`, and `sf` were used to process spatial data and create maps. The West Coast EEZ shapefile, bathymetry raster data, and the five yearly sea surface temperature (SST) rasters were imported into R. 
+
+
+
 ```{r}
+#| code-fold: true
 # Loading packages
-library(terra) # raster handling
+library(terra) 
 library(tidyverse)
-library(tmap) # map making
-library(kableExtra) # table formatting
-library(spData) # spatial data
-library(spDataLarge) # spatial data
-library(geodata) # spatial data
+library(tmap)
 library(sf)
-```
-
-
-```{r}
-# Shapefile for the West Coast EEZ 
 
 ez_data <- st_read("data/wc_regions_clean.shp")
 
-# Bathymetry Raster 
-
 bathymetry <- rast("data/depth.tif")
-```
-
-```{r}
-#SST rasters (combine SSt rasters into a raster stack)
 
 ann_avg_sst_2008 <- rast("data/average_annual_sst_2008.tif")
 ann_avg_sst_2009 <- rast("data/average_annual_sst_2009.tif")
 ann_avg_sst_2010 <- rast("data/average_annual_sst_2010.tif")
 ann_avg_sst_2011 <- rast("data/average_annual_sst_2011.tif")
 ann_avg_sst_2012 <- rast("data/average_annual_sst_2012.tif")
-
-# test class of raster objects
-class(ann_avg_sst_2008)
 ```
 
+**(2) Data Preparation**
+The yearly SST rasters were combined into a single stacked raster for this analysis, which was then used to calculate the mean SST from 2008 to 2012. This temperature raster is then converted from Kelvin to Celsius by subtracting 273.15.The bathymetry raster was then projected and resampled to match the extent and coordinate reference system (CRS) of the SST raster, making sure that both datasets had the same spatial dimensions. 
+
 ```{r}
+#| code-fold: true
 # Combine rasters into a stack 
 raster_stack <- c(
     ann_avg_sst_2008, 
@@ -57,76 +76,47 @@ raster_stack <- c(
     ann_avg_sst_2010, 
     ann_avg_sst_2011, 
     ann_avg_sst_2012)
-```
 
-
-```{r}
-#Checking the CRS 
-st_crs(ez_data) == st_crs(bathymetry)
-st_crs(ez_data) == st_crs(raster_stack)
-st_crs(bathymetry) == st_crs(raster_stack)
-
-```
-
-##Process data
-Next, we need to process the SST and depth data so that they can be combined. In this case the SST and depth data have slightly different resolutions, extents, and positions.
-```{r}
-# find the mean SST from 2008-2012 (e.g. create single raster of average SST)
-
+# find the mean SST from 2008-2012 
 sst_mean <- mean(raster_stack, na.rm = TRUE) 
-print(sst_mean)
 
-```
-
-```{r}
-# convert average SST from Kelvin to Celsius hint: subtract by 273.15
+# convert average SST from Kelvin to Celsius
 sst_celsius <- (sst_mean - 273.15)
-print(sst_celsius) 
 
 # crop depth raster to match the extent of the SST raster 
 cropped_depth <- crop(bathymetry, sst_celsius)
-```
-
-```{r}
-# note: the resolutions of the SST and depth data do not match resample the depth data to match the resolution of the SST data using the bilinear method approach check that the depth and SST match in resolution, extent, and coordinate reference system hint: can the rasters be stacked?
-
 
 resampled_depth <- resample(cropped_depth, sst_celsius, method = "bilinear")
 
-# Vverify matching
-cat("After resampling:\n")
-cat("Resolutions match:", all(res(resampled_depth) == res(sst_celsius)), "\n")
-cat("Origins match:    ", all(round(origin(resampled_depth), 8) == round(origin(sst_celsius), 8)), "\n")
-cat("Extents match:    ", ext(resampled_depth) == ext(sst_celsius), "\n")
-
-
+# Verify matching
+if (all(res(resampled_depth) == res(sst_celsius)) &&
+    ext(resampled_depth) == ext(sst_celsius) &&
+    all(origin(resampled_depth) == origin(sst_celsius))) {
+  print("Rasters match")
+} else {
+print("Rasters do not match")}
 ```
 
-## Find Suitable Locations 
-- To find suitable locations for marine aquaculture, we’ll need to find locations that are suitable in terms of both SST and depth.
-- reclassify SST and depth data into locations that are suitable for oysters
--  hint: set suitable values to 1 and unsuitable values to 0
-- find locations that satisfy both SST and depth conditions
+**(3) Identifying Suitable Locations**
+
+To find the potentially suitable oyster habitats, the temperature and depth rasters were classified based on the environmental thresholds for oysters. Oyster habitat was considered suitable when sea surface temperature was between 11 degrees Celsius and 30 degrees Celsius. Each raster was reclassified into binary values, being either 1 for suitable conditions or 0 for unsuitable conditions. These two rasters were then multiplied together to identify the cells where both environmental requirements were met.
+
 
 ```{r}
-
+#| code-fold: true
 # Define a reclassification matrix
-sst_rcl <- matrix(c(-Inf, 11, 0, # unsuitable 
-                11, 30, 1,  # suitable 
-                30, Inf, 0), # unsuitable
+sst_rcl <- matrix(c(-Inf, 11, 0, # Unsuitable 
+                11, 30, 1,  # Suitable 
+                30, Inf, 0), # Unsuitable
               ncol = 3, 
               byrow = TRUE)
 
 # Apply the matrix to reclassify the raster, making all cells 0 or 1 or 2
-sst_suitability <- classify(sst_celsius, rcl = sst_rcl, right = FALSE) 
+sst_suitability <- classify(sst_celsius, 
+rcl = sst_rcl, 
+right = FALSE) 
 
-```
-
-
-
-```{r}
 # Reclassify depth for oysters
-
 depth_rcl <- matrix(
   c(
     -Inf, -70, 0,  # Unsuitable
@@ -134,111 +124,207 @@ depth_rcl <- matrix(
     0, Inf, 0      # Unsuitable
   ),
   ncol = 3,
-  byrow = TRUE
-)
+  byrow = TRUE)
 
 # Project and resample depth to match SST raster
 depth_projected <- project(
   resampled_depth,
   sst_celsius,
-  method = "bilinear"
-)
+  method = "bilinear")
 
 # Reclassify projected depth raster
 depth_suitability <- classify(
   depth_projected,
   rcl = depth_rcl,
-  right = FALSE
-)
+  right = FALSE)
 
 # Check that CRS matches
-same.crs(sst_suitability, depth_suitability)
+if(same.crs(sst_suitability, depth_suitability)){
+  print("CRS are matching")
+}else {print("CRS are not matching")}
 
 # Combine the rasters
-suitable_zones <- c(
-  sst_suitability,
-  depth_suitability
-)
+suitable_zones <- c(sst_suitability, depth_suitability)
 
 # Multiply suitable zones to find suitable locations
 suitable_locations <- lapp(
   suitable_zones,
-  fun = function(sst, depth) sst * depth
-)
+  fun = function(sst, depth) sst * depth)
+
+# Select suitable cells within West Coast EEZs
+eez_rast <- rasterize(ez_data, suitable_locations, field = "rgn_id")
+if (is.null(eez_rast)) {
+  print("Raster is not created")
+} else {
+  print("Raster is created")}
 
 ```
 
 
-##Determine the most suitable EEZ
-- We want to determine the total suitable area within each EEZ in order to rank zones by priority. To do so, we need to find the total area of suitable locations within each EEZ.
+**(4) Determine the most suitable area by EEZ**
+
+To calculate the total area of suitable locations within each EEZ, the polygons were rasterized to match the suitability raster. The area of each cell in kilometers was calculated, and the cell area was multiplied by the suitability raster, keeping the cells that met both environmental criteria. A zonal sum was the total suitable area within each EEZ, which was joined to the original EEZ to be visualized.
 
 ```{r}
-# select suitable cells within West Coast EEZs
-eez_rast <- rasterize(ez_data, suitable_locations, field = "rgn_id")
-
-# find area of grid cells
+#| code-fold: true
+# Find area of grid cells
 cell_size <- cellSize(suitable_locations, unit = "km")
 
 # Only want the suitable cells 
 suitable_area <- suitable_locations * cell_size
-
-# find the total suitable area within each EEZ
-# hint: it might be helpful to rasterize the EEZ data
 
 # Calculate suitable area by EEZ
 eez_suitable <- zonal(
   suitable_area,
   eez_rast,
   fun = "sum",
-  na.rm = TRUE
-)
+  na.rm = TRUE)
 
 # Rename suitable area column
 eez_suitable <- eez_suitable |>
-  rename(
-    suitable_km2 = lyr1
-  )
+  rename(suitable_km2 = lyr1)
 
 # Join suitable area to EEZ polygons
 ez_summary <- ez_data |>
   left_join(eez_suitable, by = "rgn_id")
-
-# Check results
-head(ez_summary)
 ```
 
-## Oyster Map Creation 
+## Completed Function 
 
 ```{r}
-# Map creation
+#| code-fold: true
+# Function to calculate suitable habitat and create maps
+calculate_suitability <- function(temp_min, temp_max, depth_min, species, colors) {
 
-#Create color values 
+  # Reclassify SST
+  sst_rcl <- matrix(
+    c(
+      -Inf, temp_min, 0,
+      temp_min, temp_max, 1,
+      temp_max, Inf, 0
+    ),
+    ncol = 3,
+    byrow = TRUE
+  )
 
+  sst_suitability <- classify(
+    sst_celsius,
+    rcl = sst_rcl,
+    right = FALSE
+  )
+
+  # Reclassify depth
+  depth_rcl <- matrix(
+    c(
+      -Inf, depth_min, 0,
+      depth_min, 0, 1,
+      0, Inf, 0
+    ),
+    ncol = 3,
+    byrow = TRUE
+  )
+
+  # Project depth to match SST raster
+  depth_projected <- project(
+    resampled_depth,
+    sst_celsius,
+    method = "bilinear"
+  )
+
+  depth_suitability <- classify(
+    depth_projected,
+    rcl = depth_rcl,
+    right = FALSE
+  )
+
+  # Check that CRS matches
+  if (same.crs(sst_suitability, depth_suitability)) {
+    print("CRS matches")
+  } else {
+    print("CRS does not match")
+  }
+
+  # Combine suitability rasters
+  suitable_zones <- c(sst_suitability, depth_suitability)
+
+  # Identify suitable locations
+  suitable_locations <- lapp(
+    suitable_zones,
+    fun = function(sst, depth) sst * depth
+  )
+
+  # Convert EEZs to a raster
+  eez_rast <- rasterize(
+    ez_data,
+    suitable_locations,
+    field = "rgn_id"
+  )
+
+  # Calculate cell area
+  cell_size <- cellSize(suitable_locations, unit = "km")
+
+  # Identify suitable area
+  suitable_area <- suitable_locations * cell_size
+
+  # Calculate suitable area by EEZ
+  eez_suitable <- zonal(
+    suitable_area,
+    eez_rast,
+    fun = "sum",
+    na.rm = TRUE
+  )
+
+  # Rename suitable area columns
+  names(eez_suitable) <- c("rgn_id", "suitable_km2")
+
+  # Join suitable area to EEZ polygons
+  eez_summary <- ez_data |>
+    left_join(eez_suitable, by = "rgn_id")
+
+  # Create aquaculture suitability map
+  aquaculture_species_map <- tm_basemap("OpenStreetMap") +
+    tm_shape(eez_summary) +
+    tm_polygons(
+      fill = "suitable_km2",
+      fill.scale = tm_scale_continuous(values = colors),
+      fill_alpha = 0.6,
+      fill.legend = tm_legend(
+        title = "Suitable area (km2)",
+        position = tm_pos_out("right", "center")
+      ),
+      col = "black"
+    ) +
+    tm_compass(position = c("right", "top")) +
+    tm_scalebar(position = c("left", "bottom")) +
+    tm_options(components.autoscale = FALSE) +
+    tm_title(
+      paste(species, "Suitability Analysis for West Coast EEZs"),
+      size = 1
+    )
+
+  return(aquaculture_species_map)}
+```
+
+
+## Results 
+
+### Oyster Map 
+To create the oyster map, the growing conditiosn are best between a depth of 0 to 70 meters, ad a temperature of 11 to 30 degrees Celsius. The following oyster map shows that Central California is the best option for aquaculture practices, offering a range of 4000 to 5000 km^2 of suitable area, while northern California is the least suitable. 
+
+```{r}
+#| code-fold: true
+
+# Pink color palette
 pink_theme <- c("#eec0cd", "#f39bcc", "#e81ea4", "#a9074d")
 
-```
-
-
-```{r}
-oyster_map <- tm_basemap("OpenStreetMap") + 
-  tm_shape(ez_summary) + 
-  tm_polygons(
-    fill = "suitable_km2", 
-    fill.scale = tm_scale_continuous(values = pink_theme), 
-    fill_alpha = 0.6, 
-    fill.legend = tm_legend(
-      title = "Suitable area (km2)", 
-      position = tm_pos_out("right", "center"), 
-      width = 12, 
-      height = 15
-    ),
-    col = "black"
-  ) + 
-  tm_graticules() + 
-  tm_scalebar(position = c("left", "bottom"), text.size = 0.5) + 
-  tm_compass(position = c("right", "top")) + 
-  tm_options(components.autoscale = FALSE) + 
-  tm_title("Oyster Suitability Analysis for West Coast EEZs", size = 1)
+# Create oyster suitability map
+oyster_map <- calculate_suitability(
+  temp_min = 11,
+  temp_max = 30,
+  depth_min = -70,
+  species = "Oyster",
+  colors = pink_theme
+)
 
 # Display map
 oyster_map
@@ -246,171 +332,60 @@ oyster_map
 ```
 
 
-Oyster Map Interpretation: The oyster map shows suitable habitat across the West Coast EEZs, primarily Southern California and parts of Washington State. Based on the selected criteria, these regions have the most potential for oyster aquaculture success. 
 
-#__________________________________________________________________________________________________________
+### Pacific Calico Scallop Map Creation
 
-## Pacific Calico Scallop 
-
-link: https://www.sealifebase.ca/Country/CountrySpeciesSummary.php?c_code=591&Genus=Argopecten&Species=ventricosus
-
+- To find the suitability for the Pacific Calico Scallops, we called the function above and edited it to the suitable criteria. For the scallop criteria, the sea surface temperature should be between 21 to 31 degrees Celsius, and the ocean depth should be between 0 and 180 meters below sea level. The coasts along Oregon and Washington provide the most suitable habiat, offering 14,000 to 16,000 km^2 of area that meet the criteria. 
 
 ```{r}
+#| code-fold: true
 
-# Suitability for the Pacific Calico Scallop 
-
-# Suitability parameters
-# Depth range: 0-180 meters below sea level
-
-# Reclassify SST for the CA mussel 
-
-scallop_sst_rcl <- matrix(
-  c(
-    -Inf, -21, 0,       # Unsuitable
-    21, 31, 1,         # Suitable
-    31, Inf, 0         # Unsuitable
-  ),
-  ncol = 3,
-  byrow = TRUE
-)
-
-scallop_sst_suitability <- classify(
-  sst_celsius,
-  rcl = scallop_sst_rcl,
-  right = FALSE
-)
-
-# Project and resample depth to match SST raster
-
-scallop_depth_projected <- project(
-  resampled_depth,
-  sst_celsius,
-  method = "bilinear"
-)
-
-# Reclassify depth for Pacific calico scallop
-
-scallop_depth_rcl <- matrix(
-  c(
-    -Inf, -180, 0,    # Unsuitable
-    -180, 0, 1,       # Suitable
-    0, Inf, 0         # Unsuitable
-  ),
-  ncol = 3,
-  byrow = TRUE
-)
-
-scallop_depth_suitability <- classify(
-  scallop_depth_projected,
-  rcl = scallop_depth_rcl,
-  right = FALSE
-)
-
-# Check that CRS matches
-
-same.crs(
-  scallop_sst_suitability,
-  scallop_depth_suitability
-)
-
-# Combine the rasters
-
-scallop_suitable_zones <- c(
-  scallop_sst_suitability,
-  scallop_depth_suitability
-)
-
-# Multiply suitable zones to find suitable locations
-
-scallop_suitable_locations <- lapp(
-  scallop_suitable_zones,
-  fun = function(sst, depth) sst * depth
-)
-
-
-# Select suitable cells within West Coast EEZs
-
-scallop_eez_rast <- rasterize(
-  ez_data,
-  scallop_suitable_locations,
-  field = "rgn_id"
-)
-
-# Find area of grid cells
-
-scallop_cell_size <- cellSize(
-  scallop_suitable_locations,
-  unit = "km"
-)
-
-# Only want the suitable cells
-
-scallop_suitable_area <-
-  scallop_suitable_locations * scallop_cell_size
-
-# Calculate suitable area by EEZ
-
-scallop_eez_suitable <- zonal(
-  scallop_suitable_area,
-  scallop_eez_rast,
-  fun = "sum",
-  na.rm = TRUE
-)
-
-# Rename suitable area column
-
-scallop_eez_suitable <- scallop_eez_suitable |>
-  rename(
-    suitable_km2 = lyr1
-  )
-
-# Join suitable area to EEZ polygons
-
-scallop_summary <- ez_data |>
-  left_join(scallop_eez_suitable, by = "rgn_id")
-
-# Check results
-
-head(scallop_summary)
-```
-
-## Scallop Map Creation 
-```{r}
-# Scallop color theme 
-
+# Pink Color Palette 
 scallop_theme <- c("#f9d0f1", "#f6a8a8", "#cc5f5f", "#f9529a")
 
-scallop_map <- tm_basemap("OpenStreetMap") + 
-  tm_shape(scallop_summary) + 
-  tm_polygons(
-    fill = "suitable_km2", 
-    fill.scale = tm_scale_continuous(values = scallop_theme), 
-    fill_alpha = 0.6, 
-    fill.legend = tm_legend(
-      title = "Suitable area (km2)", 
-      position = tm_pos_out("right", "center"), 
-      width = 12, 
-      height = 15
-    ),
-    col = "black"
-  ) + 
-  tm_graticules() + 
-  tm_scalebar(position = c("left", "bottom"), text.size = 0.5) + 
-  tm_compass(position = c("right", "top")) + 
-  tm_options(components.autoscale = FALSE) + 
-  tm_title("Pacific Calico Scallop Suitability Analysis for West Coast EEZs", size = 1
-  )
+# Create scallop suitability map
+scallop_map <- calculate_suitability(
+  temp_min = -21,
+  temp_max = 31,
+  depth_min = -180,
+  species = "Pacific Calico Scallop",
+  colors = scallop_theme
+)
 
 # Display map
 scallop_map
+
 ```
 
 
-Scallop map interpretation: The Pacific Calico Scallop Suitability Map shows that there is suitable habitat across the West Coast EEZs based on the selected temperature and depth criteria. Southern California, Oregon, and parts of Washington state have habitat that meet the criteria for this scallop. 
- 
+## Results
+
+Oyster Map Interpretation: The oyster suitability map shows the distribution of suitable habitat across the West Coast EEZs based on sea surface temperatures between 11-30 degrees Celcius and ocean depths that are 0-70 meters below sea level. Suitable habitat is primarily concentrated in parts of Central and Southern California, and parts of Washington State. Based on the selected temperature and depth criteria, these regions have the most potential for oyster aquaculture success.
+
+Scallop map interpretation: The Pacific Calico Scallop Suitability Map shows the distribution of suitable habitat across the West Coast EEZs based on sea surface temperatures between 21-31 degrees Celcius and with ocean depths between 0-180 meters below sea level. The areas that appear to be the most suitable are in the northern portion of map along the coasts of Oregon and Washington. Parts of Central and Southern California also have suitable habitat, but based on the temperature and depth criteria, the northern portion of the coast would be of greater potential for scallop aquaculture development.
+
+## Discussion
+
+The results from the oyster and scallop maps show that there is potential for marine aquaculture across the West Coast, while it does vary based on the environmental requirements for each individual species. For Oysters, suitable habitat was identified in Central and Southern California and Washington state, while the Scallops were most suitable to be in areas in Oregon and Washington. These changes show how sea surface temperature and ocean depth and influence the geographic distribution of potential aquaculture locations. For the two maps created here, the scallop analysis required a greater depth range, and therefore could be suitable across a larger range of ocean depths. 
+
+Limitations that should be considered for htis analysis is that only two variables were used, and we did not include other potentially important factors such as ecological interactions, ocean currents, pH, and regulations, all which may influence aquaculture success and would make this analysis more comprehensive.
+
+## Conclusion
+
+Overall, this analysis demonstrates the importance of spatial analysis tools in evaluating potential marine aquaculture locations. By combining sea surface temperature and bathymetry data, we were able to identify areas across West Coast Exclusive Economic Zones that meet the selected environmental criteria for each species.The results highlight how suitable habitat varies depending on the environmental requirements of each species, as well as the differences in potential suitability across West Coast EEZs. These findings demonstrate how geospatial analysis can help identify promising areas for marine aquaculture and support more informed decisions about where aquaculture operations could be developed.
+
+Github Repository: https://github.com/katefrankland/west_coast_aquaculture_analysis.git
 
 
-
+## References 
+- Food and Agriculture Organization of the United Nations. (n.d.). Fisheries and aquaculture. https://www.fao.org/fishery/aquaculture/en
+- Food and Agriculture Organization of the United Nations. (2026, June 16). SOFIA 2026: Global fisheries and aquaculture production reaches new highs.https://www.fao.org/newsroom/detail/sofia-2026--global-fisheries-and-aquaculture-production-reaches-new-highs/
+- Hogan, H. (2022, March 7). As ocean acidification threatens the shellfish industry, this California oyster farm is raising oysters resistant to climate change. Responsible Seafood Advocate. https://www.globalseafood.org/advocate/as-ocean-acidification-threatens-the-shellfish-industry-this-california-oyster-farm-is-raising-oysters-resistant-to-climate-change/
+- Marine Regions. (n.d.). EEZ boundaries. Flanders Marine Institute. https://www.marineregions.org/eez.php
+- National Oceanic and Atmospheric Administration. (n.d.). What is the “EEZ”? Ocean Exploration. https://oceanexplorer.noaa.gov/ocean-fact/useez/
+- NOAA Coral Reef Watch. (2018). Daily global 5km satellite sea surface temperature anomaly (Version 3.1).https://coralreefwatch.noaa.gov/product/5km/index_5km_ssta.php?
+- The Nature Conservancy. (n.d.). Sustainable aquaculture is the future of seafood. https://www.nature.org/en-us/what-we-do/our-insights/perspectives/the-aquaculture-opportunity/
+- GEBCO Bathymetric Compilation Group. (2026). The GEBCO_2026 grid: A continuous terrain model for oceans and land at 15 arc-second intervals. https://www.bodc.ac.uk/data/published_data_library/catalogue/10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa
 
 
 
