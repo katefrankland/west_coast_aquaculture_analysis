@@ -4,6 +4,7 @@
 ![Oyster Aquaculture Image, Source: Global Seafood Alliance ](https://www.globalseafood.org/wp-content/uploads/2022/03/Carlsbad-Aquafarms_1500.jpg)
 
 **Purpose**
+
 This repository contains data, code, and maps that help to identify suitable marine aquaculture areas within West Coast EEZs based on sea surface temperature, bathymetry, and suitability criteria.
 
 **Repository Structure**
